@@ -124,7 +124,7 @@ def _unlock_zip_single(zip_file_name, started_at):
     return None, attempt_count
 
 
-# 병렬 처리를 위해 첫 글자 목록을 작업자 수만큼 나눕니다.
+# 병렬 처리를 위해 첫 글자 목록을 프로세스 수만큼 나눕니다.
 def _split_prefixes(worker_count):
     groups = [[] for _ in range(worker_count)]
 
@@ -134,7 +134,7 @@ def _split_prefixes(worker_count):
     return [group for group in groups if group]
 
 
-# 각 작업자 프로세스가 맡은 접두사 범위의 암호를 검사합니다.
+# 각 프로세스가 맡은 접두사 범위의 암호를 검사합니다.
 def _password_worker(
     zip_file_name,
     prefixes,
@@ -150,7 +150,7 @@ def _password_worker(
 
             for prefix in prefixes:
                 for password in _make_passwords(prefix):
-                    # 다른 작업자가 암호를 찾으면 현재 작업을 멈춥니다.
+                    # 다른 프로세스가 암호를 찾으면 현재 작업을 멈춥니다.
                     if stop_event.is_set():
                         progress_queue.put(attempt_count)
                         attempt_count = 0
@@ -158,7 +158,7 @@ def _password_worker(
 
                     attempt_count += 1
 
-                    # 암호가 맞으면 결과를 전달하고 모든 작업자에게 중지를 알립니다.
+                    # 암호가 맞으면 결과를 전달하고 모든 프로세스에게 중지를 알립니다.
                     if _is_correct_password(zip_file, member, password):
                         result_queue.put(password)
                         stop_event.set()
@@ -178,7 +178,7 @@ def _password_worker(
             progress_queue.put(attempt_count)
 
 
-# 작업자들이 보내온 진행 횟수를 모두 모아 합산합니다.
+# 프로세스들이 보내온 진행 횟수를 모두 모아 합산합니다.
 def _drain_progress(progress_queue):
     attempt_count = 0
 
@@ -204,7 +204,7 @@ def _unlock_zip_parallel(zip_file_name, started_at):
     password = None
     last_status_at = time.perf_counter()
 
-    # 각 작업자에게 서로 다른 접두사 묶음을 맡깁니다.
+    # 각 프로세스에게 서로 다른 접두사 묶음을 맡깁니다.
     for prefixes in _split_prefixes(worker_count):
         process = context.Process(
             target=_password_worker,
@@ -219,7 +219,7 @@ def _unlock_zip_parallel(zip_file_name, started_at):
         process.start()
         processes.append(process)
 
-    # 작업자 상태를 확인하면서 진행 상황과 성공 결과를 수집합니다.
+    # 프로세스 상태를 확인하면서 진행 상황과 성공 결과를 수집합니다.
     while any(process.is_alive() for process in processes):
         attempt_count += _drain_progress(progress_queue)
 
@@ -239,7 +239,7 @@ def _unlock_zip_parallel(zip_file_name, started_at):
 
     stop_event.set()
 
-    # 남아 있는 작업자를 정리해 프로그램이 깔끔하게 종료되도록 합니다.
+    # 남아 있는 프로세스를 정리해 프로그램이 깔끔하게 종료되도록 합니다.
     for process in processes:
         process.join(timeout=1)
         if process.is_alive():
